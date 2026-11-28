@@ -802,6 +802,8 @@ if silentAimFovCircle then
         end
     end))
 end
+
+local function IsInsideRect(pt, rPos, rSize, pad)
     local p = pad or 0
     return pt.X >= (rPos.X - p) and pt.X <= (rPos.X + rSize.X + p)
        and pt.Y >= (rPos.Y - p) and pt.Y <= (rPos.Y + rSize.Y + p)
