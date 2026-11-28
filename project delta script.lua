@@ -226,7 +226,22 @@ local Config = {
     SilentAimFOV = 200,
     SilentAimDrawFOV = false,
     SilentAimFOVColor = Color3.fromRGB(131, 194, 242),
+    
+    ESPFontSize = 12,
+    SilentAimBodyPart = "Head",
+
+    -- Container Filters
+    ShowMilitary = true,
+    ShowMedical = true,
+    ShowCivilian = true,
+    ShowOther = true,
+
+    -- Zoom Feature
+    ZoomEnabled = false,
+    ZoomKey = Enum.KeyCode.Z,
+    ZoomFOV = 40,
 }
+
 
 local uiUpdateCallbacks = {}
 
@@ -580,18 +595,43 @@ local function IsVisible(targetPart)
     return false
 end
 
-local function GetClosestPlayerToMouse(maxFov)
+local function GetSilentAimBone(char)
+    local bone = Config.SilentAimBodyPart
+    if bone == "Random" then
+        local validBones = {"Head", "HumanoidRootPart", "UpperTorso", "LowerTorso"}
+        -- Filter out any bones the character doesn't have to prevent errors
+        local availableBones = {}
+        for _, b in ipairs(validBones) do
+            if char:FindFirstChild(b) then
+                table.insert(availableBones, b)
+            end
+        end
+        if #availableBones > 0 then
+            return availableBones[math.random(1, #availableBones)]
+        end
+        return "HumanoidRootPart" -- Fallback
+    end
+    return bone
+end
+
+local function GetClosestPlayerToMouse(maxFov, isSilentAim, ignoreWalls)
     local shortestDist = maxFov or math.huge
     local bestTarget = nil
     local bestPos = nil
     local bestRawPos = nil
     local mousePos = UserInputService:GetMouseLocation()
+    
+    -- Choose which bone to target based on mode
+    local targetBone = Config.AimbotBone
+    if isSilentAim and Config.SilentAimBodyPart then
+        targetBone = Config.SilentAimBodyPart
+    end
 
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and IsAlive(p) and p.Character then
-            local bone = p.Character:FindFirstChild(Config.AimbotBone) or p.Character:FindFirstChild("Head") or p.Character:FindFirstChild("HumanoidRootPart")
+            local bone = p.Character:FindFirstChild(targetBone) or p.Character:FindFirstChild("Head") or p.Character:FindFirstChild("HumanoidRootPart")
             if bone and bone:IsA("BasePart") then
-                if not Config.AimbotWallCheck or IsVisible(bone) then
+                if ignoreWalls or not Config.AimbotWallCheck or IsVisible(bone) then
                     local sPos, onScreen = Camera:WorldToViewportPoint(bone.Position)
                     if onScreen then
                         local screenVec = Vector2.new(sPos.X, sPos.Y)
@@ -614,9 +654,9 @@ local function GetClosestPlayerToMouse(maxFov)
                 local hum = npc:FindFirstChildOfClass("Humanoid")
                 local isVendor = npc:GetAttribute("Interaction") ~= nil or npc:FindFirstChild("faceTarget") ~= nil
                 if hum and hum.Health > 0 and not isVendor then
-                    local bone = npc:FindFirstChild(Config.AimbotBone) or npc:FindFirstChild("Head") or npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart or npc:FindFirstChildWhichIsA("BasePart")
+                    local bone = npc:FindFirstChild(targetBone) or npc:FindFirstChild("Head") or npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart or npc:FindFirstChildWhichIsA("BasePart")
                     if bone and bone:IsA("BasePart") then
-                        if not Config.AimbotWallCheck or IsVisible(bone) then
+                if ignoreWalls or not Config.AimbotWallCheck or IsVisible(bone) then
                             local sPos, onScreen = Camera:WorldToViewportPoint(bone.Position)
                             if onScreen then
                                 local screenVec = Vector2.new(sPos.X, sPos.Y)
@@ -688,6 +728,38 @@ local function RestoreAmmoMods()
         end
     end
 end
+
+local defaultFOV = Workspace.CurrentCamera and Workspace.CurrentCamera.FieldOfView or 70
+local isZooming = false
+
+TrackConnection(UserInputService.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.KeyCode == Config.ZoomKey and Config.ZoomEnabled and not isUIVisible then
+        isZooming = true
+        TweenService:Create(Camera, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            FieldOfView = Config.ZoomFOV
+        }):Play()
+    end
+end))
+
+TrackConnection(UserInputService.InputEnded:Connect(function(input)
+    if input.KeyCode == Config.ZoomKey and isZooming then
+        isZooming = false
+        TweenService:Create(Camera, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            FieldOfView = defaultFOV
+        }):Play()
+    end
+end))
+
+-- Handle camera resets on respawn
+TrackConnection(LocalPlayer.CharacterAdded:Connect(function()
+    task.wait(0.5)
+    defaultFOV = Workspace.CurrentCamera and Workspace.CurrentCamera.FieldOfView or 70
+    if isZooming then
+        Workspace.CurrentCamera.FieldOfView = defaultFOV
+        isZooming = false
+    end
+end))
 
 local isAimbotActive = false
 TrackConnection(UserInputService.InputBegan:Connect(function(input, gpe)
@@ -855,16 +927,17 @@ local function CreatePlayerEsp(p)
     TrackDrawing(hpBar)
 
     local nameText = Drawing.new("Text")
-    nameText.Size = 12
+    nameText.Size = Config.ESPFontSize or 12
     nameText.Font = 2
-    nameText.Center = true
+    nameText.Center = false
+    nameText.TextRight = true
     nameText.Outline = true
     nameText.Color = IdenticalTheme.Text
     nameText.Visible = false
     TrackDrawing(nameText)
 
     local distText = Drawing.new("Text")
-    distText.Size = 11
+    distText.Size = Config.ESPFontSize or 12
     distText.Font = 2
     distText.Center = true
     distText.Outline = true
@@ -879,9 +952,10 @@ local function CreatePlayerEsp(p)
     TrackDrawing(tracer)
 
     local healthText = Drawing.new("Text")
-    healthText.Size = 11
+    healthText.Size = Config.ESPFontSize or 12
     healthText.Font = 2
-    healthText.Center = true
+    healthText.Center = false
+    healthText.TextLeft = true
     healthText.Outline = true
     healthText.Color = Color3.fromRGB(0, 255, 120)
     healthText.Visible = false
@@ -924,7 +998,6 @@ TrackConnection(RunService.RenderStepped:Connect(function()
         return
     end
 
-
     local cam = Workspace.CurrentCamera or Camera
     Camera = cam
 
@@ -937,6 +1010,7 @@ TrackConnection(RunService.RenderStepped:Connect(function()
             esp.NameText.Visible = false
             esp.DistText.Visible = false
             esp.Tracer.Visible = false
+            esp.HealthText.Visible = false
         end
         return
     end
@@ -990,6 +1064,7 @@ TrackConnection(RunService.RenderStepped:Connect(function()
                         esp.HealthBar.Visible = false
                     end
 
+                    -- UPDATED: Health Text now sits neatly INSIDE the top of the box
                     if not isOccluded and Config.ESPHealthText then
                         esp.HealthText.Visible = true
                         local hpText = string.format("%d HP", math.round(hum.Health))
@@ -997,9 +1072,8 @@ TrackConnection(RunService.RenderStepped:Connect(function()
                             hpText = string.format("%d/%d", math.round(hum.Health), math.round(hum.MaxHealth))
                         end
                         esp.HealthText.Text = hpText
-                        -- Stack under the name (name sits at topY - 14)
-                        local nameOffset = Config.ESPNames and 28 or 14
-                        esp.HealthText.Position = Vector2.new(rootPos.X, topY - nameOffset)
+                        -- Stack it neatly on the left, just above the box
+                        esp.HealthText.Position = Vector2.new(topLeft.X, topY - 14)
                         esp.HealthText.Color = Color3.fromRGB(math.floor(255 * (1 - hpRatio)), math.floor(255 * hpRatio), 40)
                     else
                         esp.HealthText.Visible = false
@@ -1008,7 +1082,8 @@ TrackConnection(RunService.RenderStepped:Connect(function()
                     if not isOccluded and Config.ESPNames then
                         esp.NameText.Visible = true
                         esp.NameText.Text = p.Name
-                        esp.NameText.Position = Vector2.new(rootPos.X, topY - 14)
+                        -- Stack it on the right, directly above the health text
+                        esp.NameText.Position = Vector2.new(topLeft.X + width, topY - 14)
                     else
                         esp.NameText.Visible = false
                     end
@@ -1040,6 +1115,7 @@ TrackConnection(RunService.RenderStepped:Connect(function()
             else
                 esp.Box.Visible = false
                 esp.HealthBar.Visible = false
+                esp.HealthText.Visible = false
                 esp.NameText.Visible = false
                 esp.DistText.Visible = false
                 esp.Tracer.Visible = false
@@ -1047,6 +1123,7 @@ TrackConnection(RunService.RenderStepped:Connect(function()
         else
             esp.Box.Visible = false
             esp.HealthBar.Visible = false
+            esp.HealthText.Visible = false
             esp.NameText.Visible = false
             esp.DistText.Visible = false
             esp.Tracer.Visible = false
@@ -1258,7 +1335,7 @@ local function TrackContainer(container)
     text.Center = true
     text.Font = 2
     text.Outline = true
-    text.Size = 12
+    text.Size = Config.ESPFontSize or 12
     text.Visible = false
     activeWorldDrawings[container] = text
 
@@ -1302,6 +1379,20 @@ local function TrackContainer(container)
         if not isRunning or not Config.ContainerESP or not container.Parent then
             text.Visible = false
             return
+        end
+
+        -- Container Filter Logic
+        local cName = (cachedNameStr .. " " .. container.Name):lower()
+        local isMilitary = cName:find("military") or cName:find("weapon") or cName:find("ammo") or cName:find("armory") or cName:find("gun")
+        local isMedical = cName:find("medical") or cName:find("med") or cName:find("hospital") or cName:find("health")
+        local isCivilian = cName:find("civilian") or cName:find("civ") or cName:find("food") or cName:find("water") or cName:find("house")
+        
+        if isMilitary and not Config.ShowMilitary then text.Visible = false return end
+        if isMedical and not Config.ShowMedical then text.Visible = false return end
+        if isCivilian and not Config.ShowCivilian then text.Visible = false return end
+        
+        if not isMilitary and not isMedical and not isCivilian then
+            if not Config.ShowOther then text.Visible = false return end
         end
 
         local char = LocalPlayer.Character
@@ -2216,21 +2307,28 @@ pcall(function()
 
                     -- SILENT AIM: redirect muzzle before bullet fires
                     if Config.SilentAimEnabled and isSilentAimActive then
-                        local t, pos = GetClosestPlayerToMouse(Config.SilentAimFOV or 200)
+                        local t, pos = GetClosestPlayerToMouse(Config.SilentAimFOV or 200, true)
                         if t and pos then
                             local chance = tonumber(Config.SilentAimHitChance) or 100
                             if math.random(1, 100) <= chance then
-                                local aimPos = pos
-                                if Config.AimbotPrediction then
-                                    local tchar = t:IsA("Player") and t.Character or t
-                                    local troot = tchar and (tchar:FindFirstChild("HumanoidRootPart") or tchar.PrimaryPart)
+                                local tchar = t:IsA("Player") and t.Character or t
+                                
+                                -- Get the specific bone (handles 'Random' automatically)
+                                local actualBone = GetSilentAimBone(tchar)
+                                local hitPart = tchar and tchar:FindFirstChild(actualBone)
+                                
+                                local aimPos = hitPart and hitPart.Position or pos
+
+                                if Config.AimbotPrediction and hitPart then
+                                    local troot = tchar:FindFirstChild("HumanoidRootPart")
                                     if troot then
-                                        local dist = (currentMuzzleCF.Position - pos).Magnitude
+                                        local dist = (currentMuzzleCF.Position - hitPart.Position).Magnitude
                                         local bulletSpeed = tonumber(Config.BulletVelocity) or 850
                                         local travelTime = dist / bulletSpeed
-                                        aimPos = pos + (troot.AssemblyLinearVelocity * travelTime)
+                                        aimPos = hitPart.Position + (troot.AssemblyLinearVelocity * travelTime)
                                     end
                                 end
+                                
                                 muzzle.CFrame = CFrame.new(currentMuzzleCF.Position, aimPos)
                                 task.delay(0.05, function()
                                     if muzzle and muzzle.Parent then
@@ -2419,7 +2517,7 @@ TrackConnection(RunService.Heartbeat:Connect(function()
         return
     end
 
-    local bestTarget, _ = GetClosestPlayerToMouse(500)
+    local bestTarget, _ = GetClosestPlayerToMouse(500, false, true)
 
     if not bestTarget then
         TargetInfoGui.Enabled = false
@@ -3455,7 +3553,7 @@ do
         Config.AimbotPrediction = v
     end)
 
-    local silentBox = CreateSection(col2, "Silent Aim")
+local silentBox = CreateSection(col2, "Silent Aim")
     AddToggle(silentBox, "Enable Silent Aim", "SilentAimEnabled", function(v)
         Notify("Silent Aim", v and "Silent aim enabled (Hold LMB to fire)" or "Silent aim disabled")
     end)
@@ -3464,6 +3562,9 @@ do
     end)
     AddSlider(silentBox, "Hit Chance", "SilentAimHitChance", 1, 100, "%", 0, function(v)
         Config.SilentAimHitChance = v
+    end)
+    AddDropdown(silentBox, "Target Body Part", "SilentAimBodyPart", {"Random", "Head", "HumanoidRootPart", "UpperTorso", "LowerTorso"}, function(v)
+        Config.SilentAimBodyPart = v
     end)
     AddToggle(silentBox, "Use Prediction", "AimbotPrediction", function(v)
         Config.AimbotPrediction = v
@@ -3534,6 +3635,25 @@ do
     AddToggle(espBox, "Container ESP", "ContainerESP", function(v)
         Config.ContainerESP = v
     end)
+    AddSlider(espBox, "Container Render Distance", "ContainerMaxDist", 100, 2000, " studs", 0, function(v)
+        Config.ContainerMaxDist = v
+    end)
+    
+    -- NEW: Text Size Slider
+    AddSlider(espBox, "ESP Text Size", "ESPFontSize", 8, 24, "px", 0, function(v)
+        Config.ESPFontSize = v
+        for _, esp in pairs(playerEspDrawings) do
+            esp.NameText.Size = v
+            esp.DistText.Size = v
+            esp.HealthText.Size = v
+        end
+    end)
+    
+    -- NEW: Container Filters
+    AddToggle(espBox, "Show Military Loot", "ShowMilitary", function(v) Config.ShowMilitary = v end)
+    AddToggle(espBox, "Show Medical Loot", "ShowMedical", function(v) Config.ShowMedical = v end)
+    AddToggle(espBox, "Show Civilian Loot", "ShowCivilian", function(v) Config.ShowCivilian = v end)
+    AddToggle(espBox, "Show Other Containers", "ShowOther", function(v) Config.ShowOther = v end)
     AddSlider(espBox, "Container Render Distance", "ContainerMaxDist", 100, 2000, " studs", 0, function(v)
         Config.ContainerMaxDist = v
     end)
@@ -3731,6 +3851,20 @@ do
         Config.ThirdPersonDist = v
         UpdateCameraZoom()
     end)
+    
+    -- NEW ZOOM FEATURE UI:
+    AddToggle(camBox, "Enable Zoom Key", "ZoomEnabled", function(v)
+        Config.ZoomEnabled = v
+        Notify("Camera", v and "Zoom enabled (Hold " .. Config.ZoomKey.Name .. ")" or "Zoom disabled")
+    end)
+    AddSlider(camBox, "Zoom FOV", "ZoomFOV", 10, 70, "°", 0, function(v)
+        Config.ZoomFOV = v
+    end)
+    AddKeybind(camBox, "Zoom Keybind", "ZoomKey", function(k)
+        Config.ZoomKey = k
+        Notify("Hotkey", "Zoom key set to [" .. k.Name .. "]")
+    end)
+    -- END NEW ZOOM UI
 
     local lightBox = CreateSection(col2, "Lighting & Atmosphere")
     AddToggle(lightBox, "Fullbright", "FullBright", function(v)
