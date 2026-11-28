@@ -224,6 +224,8 @@ local Config = {
     SilentAimKey = Enum.UserInputType.MouseButton1,
     SilentAimHitChance = 100,
     SilentAimFOV = 200,
+    SilentAimDrawFOV = false,
+    SilentAimFOVColor = Color3.fromRGB(131, 194, 242),
 }
 
 local uiUpdateCallbacks = {}
@@ -769,7 +771,37 @@ if aimbotFovCircle then
     end))
 end
 
-local function IsInsideRect(pt, rPos, rSize, pad)
+-- Silent Aim FOV Circle
+local silentAimFovCircle = Drawing and Drawing.new("Circle")
+if silentAimFovCircle then
+    silentAimFovCircle.Thickness = 1
+    silentAimFovCircle.NumSides = 64
+    silentAimFovCircle.Filled = false
+    silentAimFovCircle.Transparency = 0.85
+    silentAimFovCircle.Color = IdenticalTheme.Accent
+    TrackDrawing(silentAimFovCircle)
+
+    TrackConnection(RunService.RenderStepped:Connect(function()
+        if not isRunning then
+            silentAimFovCircle.Visible = false
+            return
+        end
+
+        if Config.SilentAimEnabled and Config.SilentAimDrawFOV then
+            local mouseLoc = UserInputService:GetMouseLocation()
+            silentAimFovCircle.Visible = true
+            silentAimFovCircle.Position = mouseLoc
+            local fovScale = 70 / math.max(Camera.FieldOfView, 1)
+            silentAimFovCircle.Radius = (Config.SilentAimFOV or 200) * fovScale
+            silentAimFovCircle.Color = Config.SilentAimFOVColor or IdenticalTheme.Accent
+
+            -- Dim the circle while silent aim is actively armed (aim held)
+            silentAimFovCircle.Transparency = isSilentAimActive and 1.0 or 0.85
+        else
+            silentAimFovCircle.Visible = false
+        end
+    end))
+end
     local p = pad or 0
     return pt.X >= (rPos.X - p) and pt.X <= (rPos.X + rSize.X + p)
        and pt.Y >= (rPos.Y - p) and pt.Y <= (rPos.Y + rSize.Y + p)
@@ -958,8 +990,14 @@ TrackConnection(RunService.RenderStepped:Connect(function()
 
                     if not isOccluded and Config.ESPHealthText then
                         esp.HealthText.Visible = true
-                        esp.HealthText.Text = string.format("%d/%d", math.round(hum.Health), math.round(hum.MaxHealth))
-                        esp.HealthText.Position = Vector2.new(topLeft.X + width + 4, topY + height * 0.5)
+                        local hpText = string.format("%d HP", math.round(hum.Health))
+                        if Config.ESPHealthBar then
+                            hpText = string.format("%d/%d", math.round(hum.Health), math.round(hum.MaxHealth))
+                        end
+                        esp.HealthText.Text = hpText
+                        -- Stack under the name (name sits at topY - 14)
+                        local nameOffset = Config.ESPNames and 28 or 14
+                        esp.HealthText.Position = Vector2.new(rootPos.X, topY - nameOffset)
                         esp.HealthText.Color = Color3.fromRGB(math.floor(255 * (1 - hpRatio)), math.floor(255 * hpRatio), 40)
                     else
                         esp.HealthText.Visible = false
@@ -3427,6 +3465,9 @@ do
     end)
     AddToggle(silentBox, "Use Prediction", "AimbotPrediction", function(v)
         Config.AimbotPrediction = v
+    end)
+    AddToggle(silentBox, "Draw FOV Circle", "SilentAimDrawFOV", function(v)
+        Config.SilentAimDrawFOV = v
     end)
 
     local gunBox = CreateSection(col2, "Gun Mods")
